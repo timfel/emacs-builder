@@ -42,7 +42,7 @@ is_bundled_library() {
     local name=${1##*/}
     case "$name" in
         libtree-sitter.so.*|libtiff.so.*|libgccjit.so.*|libgmp.so.*|\
-        libmpfr.so.*|libmpc.so.*) return 0 ;;
+        libmpfr.so.*|libmpc.so.*|libisl.so.*) return 0 ;;
         *) return 1 ;;
     esac
 }

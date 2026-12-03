@@ -217,7 +217,7 @@ distributions come from the builder: tree-sitter renamed its SONAME in 0.23, so
 Debian and Ubuntu ship ~libtree-sitter.so.0~ while Fedora ships
 ~libtree-sitter.so.0.26~; libtiff went from ~libtiff.so.5~ to ~libtiff.so.6~ on
 Fedora; and ~libgccjit.so.0~ is not installed by default on any of them,
-together with the GMP, MPFR, and MPC libraries it links against.  The remaining
+together with the GMP, MPFR, MPC, and ISL libraries it links against.  The remaining
 dependencies (liblzma, libzstd, libstdc++, and friends) come from the host.
 
 #+begin_src bash :tangle build-bundle.sh :tangle-mode (identity #o755)
@@ -230,7 +230,7 @@ is_bundled_library() {
     local name=${1##*/}
     case "$name" in
         libtree-sitter.so.*|libtiff.so.*|libgccjit.so.*|libgmp.so.*|\
-        libmpfr.so.*|libmpc.so.*) return 0 ;;
+        libmpfr.so.*|libmpc.so.*|libisl.so.*) return 0 ;;
         *) return 1 ;;
     esac
 }

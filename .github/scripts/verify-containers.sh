@@ -28,6 +28,9 @@ run_case() {
 # without development packages has to run the bundle.
 common_tools='binutils coreutils findutils fontconfig grep sed tar zstd'
 
+# Debian's libjpeg-dev is the jpeg62-turbo development package that provides
+# libjpeg.so.62, the SONAME Emacs links; Ubuntu renamed those packages, so the
+# Ubuntu case installs libjpeg62-dev directly.
 run_case docker.io/library/debian:bookworm "
   apt-get update >/dev/null
   apt-get install -y --no-install-recommends \
@@ -40,7 +43,7 @@ run_case docker.io/library/ubuntu:24.04 "
   apt-get update >/dev/null
   apt-get install -y --no-install-recommends \
     $common_tools fonts-dejavu-core libasound2-dev libdbus-1-dev libgif-dev \
-    libglib2.0-dev libgnutls28-dev libgtk-3-dev libjpeg-dev libncurses-dev \
+    libglib2.0-dev libgnutls28-dev libgtk-3-dev libjpeg62-dev libncurses-dev \
     libotf-dev libpng-dev librsvg2-dev libsqlite3-dev libwebp-dev \
     libwebkit2gtk-4.1-dev libxkbcommon-dev shared-mime-info >/dev/null"
 
