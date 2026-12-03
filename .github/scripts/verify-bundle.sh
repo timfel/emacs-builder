@@ -102,7 +102,9 @@ cat >"$work/verify.el" <<EOF
                   "--with-native-compilation" "--with-tree-sitter"
                   "--with-modules" "--with-dbus"))
       (forbidden '("--with-imagemagick" "--with-x-toolkit=lucid"
-                   "--with-gsettings" "--with-selinux")))
+                   "--with-gsettings" "--with-selinux" "--with-gpm"
+                   "--with-xml2")))
+  (when (libxml-available-p) (error "libxml2 support leaked into the build"))
   (dolist (option required)
     (unless (string-match-p (regexp-quote option) system-configuration-options)
       (error "Missing configure feature: %s" option)))

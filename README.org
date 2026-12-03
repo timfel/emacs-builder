@@ -69,8 +69,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libgtk-3-dev libharfbuzz-dev libjpeg-dev libncurses-dev libotf-dev \
       libpng-dev librsvg2-dev libsqlite3-dev libtiff-dev \
       libtree-sitter-dev libwayland-dev libwebp-dev libwebkit2gtk-4.1-dev \
-      libxkbcommon-dev libxml2-dev make patchelf pkg-config pax-utils \
-      python3 shared-mime-info texinfo zstd \
+      libxkbcommon-dev make patchelf pkg-config pax-utils python3 \
+      shared-mime-info texinfo zstd \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work
@@ -175,6 +175,7 @@ CC="$BUILD_GCC" CXX="$BUILD_GXX" ./configure \
   --without-imagemagick \
   --without-libsystemd \
   --without-selinux \
+  --without-xml2 \
   CFLAGS='-O2 -g0'
 
 printf 'Building Emacs bootstrap...\n'
@@ -217,11 +218,11 @@ distributions come from the builder: tree-sitter renamed its SONAME in 0.23, so
 Debian and Ubuntu ship ~libtree-sitter.so.0~ while Fedora ships
 ~libtree-sitter.so.0.26~; libtiff went from ~libtiff.so.5~ to ~libtiff.so.6~ on
 Fedora; and ~libgccjit.so.0~ is not installed by default on any of them,
-together with the GMP, MPFR, MPC, and ISL libraries it links against.  The
-codec libraries that the bundled libtiff dlopen-free links against
-(libdeflate, libjbig, and libLerc) come along with it, because they only exist
-in the archive because of that libtiff.  The remaining dependencies (liblzma,
-libzstd, libstdc++, and friends) come from the host.
+together with the GMP, MPFR, MPC, and ISL libraries it links against.
+The codec libraries that the bundled libtiff links
+against (libdeflate, libjbig, and libLerc) come along with it, because they
+only exist in the archive because of that libtiff.  The remaining dependencies
+(liblzma, libzstd, libstdc++, and friends) come from the host.
 
 #+begin_src bash :tangle build-bundle.sh :tangle-mode (identity #o755)
 printf 'Deploying runtime dependencies...\n'
@@ -573,8 +574,18 @@ emacs
 
 The host needs glibc 2.36 or newer and a Wayland session, plus every library
 Emacs links to: GTK 3 with its Wayland backend, Cairo, Pango, gdk-pixbuf,
-librsvg, libxml2, WebKitGTK 4.1, D-Bus, GLib, GnuTLS, SQLite, libotf, ALSA,
-ncurses, and the usual image libraries.  A desktop installation has them all.
+librsvg, WebKitGTK 4.1, D-Bus, GLib, GnuTLS, SQLite, libotf, ALSA, ncurses, and
+the usual image libraries.  A desktop installation has them all.
 The verification containers install exactly those, under their development
 package names, and a host without one of them fails with the missing SONAME.
-Console mouse support (gpm) is configured off so it is not one of them.
+
+Two features are configured off instead of joining that list.  Console mouse
+support (gpm) is a niche Linux-console library.  ~libxml2~ is a harder call:
+Emacs links ~libxml2.so.2~, Fedora replaced it with ~libxml2.so.16~ and moved
+the old SONAME into a compatibility package, and Debian's libxml2 in turn links
+ICU, whose SONAME changes every release.  Vendoring the parser would mean
+carrying tens of megabytes of ICU around, so this build lacks
+~libxml-parse-xml-region~, ~libxml-parse-html-region~, and
+~xml-pretty-print-buffer~; the Elisp parser in ~xml.el~ is unaffected.  The
+verification containers install no libxml2 and assert that the support stays
+off, so the trade-off stays visible.
