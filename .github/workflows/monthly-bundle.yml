@@ -42,10 +42,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # temporary: dry run on this branch builds x86_64 only
           - runner: ubuntu-22.04
             bundle_arch: x86_64
-          - runner: ubuntu-24.04-arm
-            bundle_arch: aarch64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     env:
@@ -90,6 +89,7 @@ jobs:
           retention-days: 90
 
   publish:
+    if: false  # temporary: dry run on this branch publishes no release artifact
     needs: [build, resolve]
     runs-on: ubuntu-22.04
     timeout-minutes: 30
