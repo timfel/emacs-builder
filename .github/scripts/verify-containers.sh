@@ -28,9 +28,10 @@ run_case() {
 # without development packages has to run the bundle.
 common_tools='binutils coreutils findutils fontconfig grep sed tar zstd'
 
-# Debian's libjpeg-dev is the jpeg62-turbo development package that provides
-# libjpeg.so.62, the SONAME Emacs links; Ubuntu renamed those packages, so the
-# Ubuntu case installs libjpeg62-dev directly.
+# Emacs links libjpeg.so.62.  Debian's libjpeg-dev is the jpeg62-turbo
+# development package that provides it; on Ubuntu that development package
+# conflicts with libjpeg-dev, which gdk-pixbuf pulls in, so the Ubuntu case
+# installs the runtime package.
 run_case docker.io/library/debian:bookworm "
   apt-get update >/dev/null
   apt-get install -y --no-install-recommends \
@@ -43,14 +44,14 @@ run_case docker.io/library/ubuntu:24.04 "
   apt-get update >/dev/null
   apt-get install -y --no-install-recommends \
     $common_tools fonts-dejavu-core libasound2-dev libdbus-1-dev libgif-dev \
-    libglib2.0-dev libgnutls28-dev libgtk-3-dev libjpeg62-dev libncurses-dev \
+    libglib2.0-dev libgnutls28-dev libgtk-3-dev libjpeg62 libncurses-dev \
     libotf-dev libpng-dev librsvg2-dev libsqlite3-dev libwebp-dev \
     libwebkit2gtk-4.1-dev libxkbcommon-dev shared-mime-info >/dev/null"
 
 run_case registry.fedoraproject.org/fedora:latest "
   dnf install -y --setopt=install_weak_deps=False \
     $common_tools alsa-lib-devel dbus-devel dejavu-sans-fonts giflib-devel \
-    gnutls-devel gtk3-devel libjpeg-turbo-devel libncurses-devel libotf-devel \
-    libpng-devel librsvg2-devel libsqlite3-devel libwebp-devel \
+    gnutls-devel gtk3-devel libjpeg-turbo-devel libotf-devel ncurses-devel \
+    libpng-devel librsvg2-devel libwebp-devel sqlite-devel \
     libxkbcommon-devel shared-mime-info webkit2gtk4.1-devel >/dev/null
   dnf clean all >/dev/null"
