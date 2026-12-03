@@ -6,8 +6,8 @@
 
 I want a portable Emacs package, built regularly from ~master~. I used to build
 Emacs locally on every machine I used and selected the features I want: a PGTK
-GUI, native compilation, tree-sitter, ImageMagick, file notifications, sound,
-XPM, XWidgets, WebKitGTK, DBus, and the common image formats.
+GUI, native compilation, tree-sitter, SVG through librsvg, file notifications,
+sound, XPM, xwidgets through WebKitGTK, and DBus.
 
 I use immutable distributions, WSL2, and Linux on my Android phone through the
 Android Virtualization Framework, and I do not want to rebuild Emacs in all
@@ -17,10 +17,12 @@ then switch to another where it is missing.
 This repository is my attempt to make this easier. I first tried Flatpak and
 then AppImage, but I always ran into problems, and the git history still
 contains some of these experiments. I finally settled on an archive of a
-prefixed installation, with some dependencies copied into it and the ELF files
-changed using ~patchelf~. Along the way I dropped anything relating to GTK and
-DBus; it just caused too many problems with wrapping into a portable bundle
-that works well on different systems. Some reasons for this design:
+prefixed installation, with a few dependencies copied into it and the ELF files
+changed using ~patchelf~. For a while I dropped anything relating to GTK and
+DBus, because wrapping them into a bundle that works well on different systems
+caused more trouble than they were worth. That is now reversed: instead of
+carrying the desktop stack around, the archive uses the GTK the distribution
+already has. Some reasons for this design:
 
 1. One artifact per architecture must run on current Debian, Ubuntu, Linux
    Mint, and Fedora systems.
@@ -31,20 +33,29 @@ that works well on different systems. Some reasons for this design:
 5. Neither Emacs nor its subprocesses may depend on ~LD_LIBRARY_PATH~,
    ~GCC_EXEC_PREFIX~, ~COMPILER_PATH~, ~LIBRARY_PATH~, or similar shenanigans that
    might confuse other subprocesses.
-6. Bundle the complete non-glibc library closure. The host boundary is the
-   kernel, glibc, the X server, and system data such as fonts, certificates,
-   locales, and timezone information.
+6. Bundle only the libraries whose SONAMEs drift between distributions. The
+   host boundary is the kernel, glibc, a Wayland compositor, and the desktop
+   stack the distribution already ships: GTK 3 with its Wayland backend, Cairo,
+   Pango, gdk-pixbuf, librsvg, WebKitGTK, D-Bus, the image libraries, and
+   system data such as fonts, certificates, locales, timezones, and icon
+   themes.
 
-So, this now builds a Lucid Emacs (so I run through XWayland) without WebKit,
-Xwidgets, Gsettings, or SELinux.  D-Bus support is included: Emacs links
-plain libdbus (no GLib), and the library comes from the builder.
+So this now builds one PGTK bundle per architecture: Wayland-native, with
+native compilation, tree-sitter, xwidgets through WebKitGTK 4.1, SVG through
+librsvg, ALSA sound, and the common image formats.  Gsettings, Gconf,
+ImageMagick, and SELinux are off.  D-Bus links plain libdbus (no GLib).  There
+is no Lucid build any more: PGTK frames need a Wayland compositor, so X11-only
+places such as plain WSL2 or the Android VM need a compositor like ~cage~, or
+the distribution's own Emacs.
 
 * The builder
 
 The build runs on on Debian 12. Its glibc 2.36 is the oldest runtime ABI
-required by these archives. The Lucid X11 client stack and every other
-non-glibc shared library are copied from this builder, so the target
-distribution does not need to provide matching GUI or feature libraries.
+required by these archives. The builder still provides every compiler and
+development package needed to build Emacs, but only the few library families
+listed under Bundling below travel with the archive; the remaining GUI and
+feature libraries are resolved on the target at run time, which is why the
+verification step checks them in real Debian, Ubuntu, and Fedora containers.
 
 #+begin_src dockerfile :tangle Containerfile
 FROM debian:bookworm
@@ -52,15 +63,14 @@ FROM debian:bookworm
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      autoconf automake binutils build-essential ca-certificates file git \
-      libacl1-dev libasound2-dev libcairo2-dev libdbus-1-dev libgif-dev \
-      libgnutls28-dev \
-      libgpm-dev libharfbuzz-dev libjpeg-dev libmagickwand-dev \
-      libncurses-dev libotf-dev libpng-dev libsqlite3-dev libtiff-dev \
-      libtree-sitter-dev libwebp-dev libx11-dev libxaw7-dev libxext-dev \
-      libxft-dev libxmu-dev libxpm-dev libxrender-dev libxt-dev libxml2-dev \
-      libgccjit-12-dev gcc-12 g++-12 make patchelf pkg-config python3 \
-      pax-utils texinfo zstd \
+      autoconf automake binutils build-essential ca-certificates file g++-12 \
+      gcc-12 git libacl1-dev libasound2-dev libcairo2-dev libdbus-1-dev \
+      libgccjit-12-dev libgif-dev libglib2.0-dev libgnutls28-dev libgpm-dev \
+      libgtk-3-dev libharfbuzz-dev libjpeg-dev libncurses-dev \
+      libotf-dev libpng-dev librsvg2-dev libsqlite3-dev libtiff-dev \
+      libtree-sitter-dev libwayland-dev libwebp-dev libwebkit2gtk-4.1-dev \
+      libxkbcommon-dev libxml2-dev make patchelf pkg-config pax-utils \
+      python3 shared-mime-info texinfo zstd \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work
@@ -70,7 +80,8 @@ ENTRYPOINT ["/work/build-bundle.sh"]
 * Desktop integration
 
 A desktop file is included in the archive, which can be symlinked into
-~~/.local/share/applications/~. It runs ~emacs~ through ~PATH~, so after extracting
+~~/.local/share/applications/~.  The archive is PGTK-only, so this needs a
+Wayland session. It runs ~emacs~ through ~PATH~, so after extracting
 the archive I either add its ~bin~ directory to ~PATH~ or put an absolute path in
 ~Exec~.
 
@@ -148,23 +159,19 @@ to change without touching the container's ~/usr~.
 ./autogen.sh
 CC="$BUILD_GCC" CXX="$BUILD_GXX" ./configure \
   --prefix=/usr \
-  --with-x \
-  --with-x-toolkit=lucid \
+  --with-pgtk \
+  --with-xwidgets \
+  --with-rsvg \
   --with-cairo \
-  --with-xft \
   --with-native-compilation \
   --with-tree-sitter \
-  --with-imagemagick \
   --with-file-notification=inotify \
   --with-modules \
-  --with-xpm \
   --with-sound=alsa \
-  --without-pgtk \
   --with-dbus \
   --without-gsettings \
   --without-gconf \
-  --without-xwidgets \
-  --without-rsvg \
+  --without-imagemagick \
   --without-libsystemd \
   --without-selinux \
   CFLAGS='-O2 -g0'
@@ -202,17 +209,15 @@ OUTPUT_NAME="${PACKAGE_NAME}.tar.zst"
 
 * Bundling private libraries
 
-The archive follows an auditwheel-style policy: glibc, some closely related
-libraries, and ~libsystemd0~ come from the host; every other shared-library
-dependency comes from the builder.  The ~libsystemd.so.0~ exception exists
-because the distribution's libdbus client library links against it and these
-archives target systemd distributions; bundling our own libsystemd would only
-pair a private libsystemd with the host's libgcrypt, liblz4, and friends.
-
-ImageMagick needs a bit of special treatment: it loads modules and
-configuration dynamically, so we need to copy coders, filters, and data
-explicitly. Those module ELFs become dependency roots just like the other Emacs
-ELF files later.
+Almost nothing has to travel with the archive.  Emacs resolves GTK, Cairo,
+Pango, gdk-pixbuf, librsvg, WebKitGTK, D-Bus, and the image libraries against
+the target distribution, and only library families whose SONAMEs drift between
+distributions come from the builder: tree-sitter renamed its SONAME in 0.23, so
+Debian and Ubuntu ship ~libtree-sitter.so.0~ while Fedora ships
+~libtree-sitter.so.0.26~; libtiff went from ~libtiff.so.5~ to ~libtiff.so.6~ on
+Fedora; and ~libgccjit.so.0~ is not installed by default on any of them.  The
+dependencies of those three (liblzma, libzstd, libgmp, libmpfr, libstdc++, and
+friends) have stable SONAMEs and come from the host.
 
 #+begin_src bash :tangle build-bundle.sh :tangle-mode (identity #o755)
 printf 'Deploying runtime dependencies...\n'
@@ -220,75 +225,33 @@ printf 'Deploying runtime dependencies...\n'
 private_lib="$PREFIX_DIR/usr/lib/private"
 mkdir -p "$private_lib"
 
-magick_libdir=$(pkg-config --variable=libdir MagickWand-6.Q16)
-magick_version_dir=$(find "$magick_libdir" -maxdepth 1 -type d -name 'ImageMagick-*' -print -quit)
-magick_modules_dir=$(find "$magick_version_dir" -maxdepth 1 -type d -name 'modules-*' -print -quit)
-magick_config_dir=$(find "$magick_version_dir" -maxdepth 1 -type d -name 'config-*' -print -quit)
-magick_coders_dir="$magick_modules_dir/coders"
-magick_filters_dir="$magick_modules_dir/filters"
-magick_share_source=/usr/share/ImageMagick-6
-magick_etc_source=/etc/ImageMagick-6
-for required in "$magick_config_dir" "$magick_coders_dir" \
-                "$magick_filters_dir" "$magick_share_source" "$magick_etc_source"; do
-    if [[ ! -e $required ]]; then
-        printf 'Cannot locate ImageMagick resource %s\n' "$required" >&2
-        exit 1
-    fi
-done
-
-mkdir -p "$PREFIX_DIR/usr/lib/ImageMagick/config" \
-         "$PREFIX_DIR/usr/lib/ImageMagick/coders" \
-         "$PREFIX_DIR/usr/lib/ImageMagick/filters" \
-         "$PREFIX_DIR/usr/etc" "$PREFIX_DIR/usr/share"
-cp -a "$magick_config_dir"/. "$PREFIX_DIR/usr/lib/ImageMagick/config/"
-cp -a "$magick_coders_dir"/. "$PREFIX_DIR/usr/lib/ImageMagick/coders/"
-cp -a "$magick_filters_dir"/. "$PREFIX_DIR/usr/lib/ImageMagick/filters/"
-cp -a "$magick_etc_source" "$PREFIX_DIR/usr/etc/"
-cp -a "$magick_share_source" "$PREFIX_DIR/usr/share/"
+is_bundled_library() {
+    local name=${1##*/}
+    case "$name" in
+        libtree-sitter.so.*|libtiff.so.*|libgccjit.so.*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 #+end_src
 
-Some ImageMagick things pulls Gtk, GIO, or WebKit stuff again, I just remove
-those again.  (D-Bus is no longer on this list: Emacs now bundles libdbus on
-purpose.)
-
-#+begin_src bash :tangle build-bundle.sh :tangle-mode (identity #o755)
-for module in "$PREFIX_DIR/usr/lib/ImageMagick"/{coders,filters}/*.so; do
-    [[ -e $module ]] || continue
-    removed=false
-    while IFS= read -r dependency; do
-        case "${dependency##*/}" in
-            libgio-2.0.so.*|libgtk-*.so.*|librsvg-*.so.*|\
-            libwebkit2gtk-*.so.*)
-                removed=true
-                break ;;
-        esac
-    done < <(lddtree -l "$module")
-    if $removed; then
-        rm -f "${module%.so}.la" "$module"
-    fi
-done
-#+end_src
-
-Now we can scan dependencies using readelf, copy them in, cut off at our glibc
-boundaries. The dependency scanner starts at every installed ELF and
-recursively copies each resolved dependency. The real filename and its SONAME
-are installed, collisions fail the build.
+The dependency scanner starts at every installed ELF, walks its full closure,
+and copies only the families above; everything else is deliberately left to the
+target. The real filename and its SONAME are installed, collisions fail the
+build.
 
 #+begin_src bash :tangle build-bundle.sh :tangle-mode (identity #o755)
 elf_soname() {
     readelf -d "$1" | awk -F'[][]' '/SONAME/ { print $2; exit }'
 }
 
-# libsystemd.so.* stays on the host on purpose: it is only pulled in by the
-# builder's libdbus, and we want that paired with the host's own libgcrypt,
-# liblz4, and friends.
+# glibc and its close relatives must never appear in the archive. The
+# native-compilation toolchain uses this for its own, separate closure.
 is_host_library() {
     local name=${1##*/}
     case "$name" in
         ld-linux*.so.*|ld64.so.*|libc.so.*|libm.so.*|libmvec.so.*|\
         libdl.so.*|libpthread.so.*|librt.so.*|libresolv.so.*|libutil.so.*|\
-        libanl.so.*|libBrokenLocale.so.*|libnss_*.so.*|libthread_db.so.*|\
-        libsystemd.so.*)
+        libanl.so.*|libBrokenLocale.so.*|libnss_*.so.*|libthread_db.so.*)
             return 0 ;;
         *) return 1 ;;
     esac
@@ -296,7 +259,7 @@ is_host_library() {
 
 copy_private_library() {
     local path=$1 name=${1##*/} real real_name soname link destination
-    is_host_library "$name" && return
+    is_bundled_library "$name" || return
     real=$(readlink -f "$path")
     [[ -f $real ]] || { printf 'Cannot copy dependency %s\n' "$path" >&2; exit 1; }
     real_name=${real##*/}
@@ -460,14 +423,22 @@ while IFS= read -r -d '' elf; do
 done < <(find "$toolchain" -type f -print0)
 #+end_src
 
-Before packaging, I verify the policy in both directions: glibc implementation
-libraries must not be present, and every other ~DT_NEEDED~ name must resolve in
-the corresponding private directory, except for the host-provided libraries
-above.  Libraries from the removed GTK/GIO, WebKit, and librsvg stacks are
-rejected explicitly.
+Before packaging, I verify the policy in both directions: every file in
+~lib/private~ must belong to one of the bundled families, and every
+~DT_NEEDED~ name belonging to a bundled family must be present there.
+Everything else is deliberately left to the host, and the verification
+containers check that it really resolves there.
 
 #+begin_src bash :tangle build-bundle.sh :tangle-mode (identity #o755)
-for library in "$private_lib"/* "$tool_lib"/*; do
+for library in "$private_lib"/*; do
+    [[ -e $library || -L $library ]] || continue
+    if ! is_bundled_library "${library##*/}"; then
+        printf 'Host library was bundled unexpectedly: %s\n' "${library##*/}" >&2
+        exit 1
+    fi
+done
+
+for library in "$tool_lib"/*; do
     [[ -e $library || -L $library ]] || continue
     if is_host_library "${library##*/}"; then
         printf 'Host library was bundled unexpectedly: %s\n' "${library##*/}" >&2
@@ -475,21 +446,11 @@ for library in "$private_lib"/* "$tool_lib"/*; do
     fi
 done
 
-for forbidden in libgio-2.0.so.* libgtk-*.so.* \
-                 librsvg-*.so.* libwebkit2gtk-*.so.*; do
-    if compgen -G "$private_lib/$forbidden" >/dev/null; then
-        printf 'Removed platform library was bundled unexpectedly: %s\n' "$forbidden" >&2
-        exit 1
-    fi
-done
-
 while IFS= read -r -d '' elf; do
     readelf -h "$elf" >/dev/null 2>&1 || continue
-    dependency_dir=$private_lib
-    [[ $elf == "$toolchain/"* ]] && dependency_dir=$tool_lib
     while IFS= read -r needed; do
-        is_host_library "$needed" && continue
-        if [[ ! -e $dependency_dir/$needed ]]; then
+        is_bundled_library "$needed" || continue
+        if [[ ! -e $private_lib/$needed ]]; then
             printf 'Bundled dependency %s required by %s is missing\n' \
                 "$needed" "$elf" >&2
             exit 1
@@ -516,8 +477,8 @@ cp -a "$PREFIX_DIR/usr"/. "$final_prefix/"
 #+end_src
 
 The installed executables are renamed, and small wrappers with their public
-names set the relocatable Emacs and ImageMagick environment variables before
-using ~exec~.
+names set the relocatable Emacs environment variables before using ~exec~.
+Nothing that could confuse an Emacs subprocess is exported.
 
 #+begin_src bash :tangle build-bundle.sh :tangle-mode (identity #o755)
 emacs_binary=$(readlink -f "$final_prefix/bin/emacs")
@@ -534,10 +495,6 @@ set -eu
 _emacs_executable=\$(readlink -f -- "\$0")
 _emacs_prefix=\$(CDPATH= cd -- "\$(dirname -- "\$_emacs_executable")/.." && pwd)
 export PATH="\$_emacs_prefix/bin\${PATH:+:\$PATH}"
-export MAGICK_HOME="\$_emacs_prefix"
-export MAGICK_CONFIGURE_PATH="\$_emacs_prefix/lib/ImageMagick/config:\$_emacs_prefix/etc/ImageMagick-6:\$_emacs_prefix/share/ImageMagick-6"
-export MAGICK_CODER_MODULE_PATH="\$_emacs_prefix/lib/ImageMagick/coders"
-export MAGICK_FILTER_MODULE_PATH="\$_emacs_prefix/lib/ImageMagick/filters"
 export EMACSDATA="\$_emacs_prefix/share/emacs/$EMACS_VERSION/etc"
 export EMACSDOC="\$_emacs_prefix/share/emacs/$EMACS_VERSION/etc"
 export EMACSPATH="\$_emacs_prefix/libexec/emacs/$EMACS_VERSION/$EMACS_ARCH"
@@ -583,6 +540,16 @@ podman run --rm -e EMACS_REF -e BUNDLE_ARCH \
 .github/scripts/verify-containers.sh dist/Emacs-*.tar.zst
 #+end_src
 
+The container checks extract the archive, move it to a new location, fail if any
+library the archive needs does not resolve on Debian, Ubuntu, or Fedora, and run
+batch, native-compilation, and daemon smoke tests.  The GUI part of the same
+script only runs when ~WAYLAND_DISPLAY~ is set, so on a Wayland desktop it also
+checks PGTK frames, librsvg, and xwidgets:
+
+#+begin_src sh
+.github/scripts/verify-bundle.sh dist/Emacs-*.tar.zst
+#+end_src
+
 * Installation
 
 Verify the checksum, extract the matching architecture, and add its real ~bin~
@@ -597,4 +564,9 @@ export PATH="$prefix/bin:$PATH"
 emacs
 #+end_src
 
-The host should only need glibc 2.36 or newer and an X server.
+The host needs glibc 2.36 or newer and a Wayland session, plus the libraries
+Emacs links to: GTK 3 with its Wayland backend, Cairo, Pango, gdk-pixbuf,
+librsvg, WebKitGTK 4.1, D-Bus, and the usual image libraries.  A desktop
+installation already has them; otherwise they are ~libgtk-3-0t64~,
+~librsvg2-2~, and ~libwebkit2gtk-4.1-0~ on Debian and Ubuntu, or ~gtk3~,
+~librsvg2~, and ~webkit2gtk4.1~ on Fedora.

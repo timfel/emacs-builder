@@ -121,7 +121,7 @@ jobs:
             dist/Emacs-*.tar.zst.sha256 \
             --target "$GITHUB_SHA" \
             --title "$title" \
-            --notes "Host-integrated portable Emacs ref \`$EMACS_REF\` for x86_64 and aarch64. All libraries except glibc and libsystemd0 are bundled; runtime requires a systemd-based distribution with glibc >= 2.36. D-Bus links plain libdbus (bundled) and uses the host session bus when present. Native compilation uses the included private toolchain."
+            --notes "Host-integrated portable Emacs ref \`$EMACS_REF\` for x86_64 and aarch64. PGTK build: it needs a Wayland session and glibc >= 2.36. GTK 3, librsvg, WebKitGTK 4.1, D-Bus, and the image libraries come from the host; only libtree-sitter, libtiff, and libgccjit are bundled, together with a private toolchain for native compilation."
 
       - name: Prune old releases
         uses: actions/github-script@v9

@@ -19,18 +19,35 @@ run_case() {
         "$image" bash -lc "$install; /source/.github/scripts/verify-bundle.sh /artifact/Emacs.tar.zst"
 }
 
-run_case docker.io/library/debian:bookworm '
+# The bundle uses the distribution's own GTK, librsvg, WebKitGTK, D-Bus, and
+# image libraries, so the verification images have to provide them.  Runtime
+# package names change between releases (libgtk-3-0 became libgtk-3-0t64), the
+# development names do not, and installing a development package guarantees its
+# runtime library and SONAME are present.
+# shortcut: upgrade to per-release runtime package lists when a slim container
+# without development packages has to run the bundle.
+common_tools='binutils coreutils findutils fontconfig grep sed tar zstd'
+
+run_case docker.io/library/debian:bookworm "
   apt-get update >/dev/null
   apt-get install -y --no-install-recommends \
-    binutils coreutils findutils fontconfig fonts-dejavu-core grep sed tar zstd xauth xvfb >/dev/null'
+    $common_tools fonts-dejavu-core libdbus-1-dev libgif-dev libglib2.0-dev \
+    libgnutls28-dev libgtk-3-dev libjpeg-dev libpng-dev librsvg2-dev \
+    libsqlite3-dev libwebp-dev libwebkit2gtk-4.1-dev \
+    libxkbcommon-dev shared-mime-info >/dev/null"
 
-run_case docker.io/library/ubuntu:24.04 '
+run_case docker.io/library/ubuntu:24.04 "
   apt-get update >/dev/null
   apt-get install -y --no-install-recommends \
-    binutils coreutils findutils fontconfig fonts-dejavu-core grep sed tar zstd xauth xvfb >/dev/null'
+    $common_tools fonts-dejavu-core libdbus-1-dev libgif-dev libglib2.0-dev \
+    libgnutls28-dev libgtk-3-dev libjpeg-dev libpng-dev librsvg2-dev \
+    libsqlite3-dev libwebp-dev libwebkit2gtk-4.1-dev \
+    libxkbcommon-dev shared-mime-info >/dev/null"
 
-run_case registry.fedoraproject.org/fedora:latest '
+run_case registry.fedoraproject.org/fedora:latest "
   dnf install -y --setopt=install_weak_deps=False \
-    binutils coreutils findutils fontconfig dejavu-sans-fonts grep sed tar zstd \
-    xorg-x11-server-Xvfb xorg-x11-xauth >/dev/null
-  dnf clean all >/dev/null'
+    $common_tools dbus-devel dejavu-sans-fonts giflib-devel gnutls-devel \
+    gtk3-devel libjpeg-turbo-devel libpng-devel librsvg2-devel \
+    libsqlite3-devel libwebp-devel libxkbcommon-devel \
+    shared-mime-info webkit2gtk4.1-devel >/dev/null
+  dnf clean all >/dev/null"

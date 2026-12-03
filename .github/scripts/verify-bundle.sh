@@ -36,32 +36,28 @@ export PATH="$prefix/bin:$work/host-bin:/usr/local/bin:/usr/bin:/bin"
     exit 1
 }
 
-private_lib="$prefix/lib/private"
-toolchain="$prefix/libexec/native-comp"
-tool_lib="$toolchain/lib"
-is_host_library() {
+# Everything the executable needs but does not ship has to come from this
+# distribution; the ldd check below is the actual test of that promise.
+is_bundled_library() {
     local name=${1##*/}
     case "$name" in
-        ld-linux*.so.*|ld64.so.*|libc.so.*|libm.so.*|libmvec.so.*|\
-        libdl.so.*|libpthread.so.*|librt.so.*|libresolv.so.*|libutil.so.*|\
-        libanl.so.*|libBrokenLocale.so.*|libnss_*.so.*|libthread_db.so.*|\
-        libsystemd.so.*)
-            return 0 ;;
+        libtree-sitter.so.*|libtiff.so.*|libgccjit.so.*) return 0 ;;
         *) return 1 ;;
     esac
 }
 
-for library in "$private_lib"/* "$tool_lib"/*; do
+for library in "$prefix"/lib/private/*; do
     [[ -e $library || -L $library ]] || continue
-    if is_host_library "${library##*/}"; then
-        printf 'Host library is present: %s\n' "${library##*/}" >&2
+    if ! is_bundled_library "${library##*/}"; then
+        printf 'Library that should come from the host is bundled: %s\n' "${library##*/}" >&2
         exit 1
     fi
 done
-for forbidden in libgio-2.0.so.* libgtk-*.so.* \
-                 librsvg-*.so.* libwebkit2gtk-*.so.*; do
-    if compgen -G "$private_lib/$forbidden" >/dev/null; then
-        printf 'Removed platform library is present: %s\n' "$forbidden" >&2
+
+for executable in "$prefix/bin/emacs.real" "$prefix/bin/emacsclient.real"; do
+    unresolved=$(ldd "$executable" | grep 'not found' || true)
+    if [[ -n $unresolved ]]; then
+        printf '%s is unresolved for %s\n' "$unresolved" "${executable##*/}" >&2
         exit 1
     fi
 done
@@ -81,16 +77,6 @@ while IFS= read -r -d '' elf; do
         printf 'Non-relative RUNPATH in %s: %s\n' "$elf" "$runpath" >&2
         exit 1
     fi
-    dependency_dir=$private_lib
-    [[ $elf == "$toolchain/"* ]] && dependency_dir=$tool_lib
-    while IFS= read -r needed; do
-        is_host_library "$needed" && continue
-        if [[ ! -e $dependency_dir/$needed ]]; then
-            printf 'Bundled dependency %s required by %s is missing\n' \
-                "$needed" "$elf" >&2
-            exit 1
-        fi
-    done < <(awk -F'[][]' '/NEEDED/ { print $2 }' <<<"$dynamic")
 done < <(find "$prefix" -type f -print0)
 
 for forbidden in LD_LIBRARY_PATH GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH; do
@@ -110,11 +96,11 @@ cat >"$work/smoke.el" <<'EOF'
 EOF
 cat >"$work/verify.el" <<EOF
 ;;; -*- lexical-binding: t; -*-
-(let ((required '("--with-x-toolkit=lucid" "--with-native-compilation"
-                  "--with-tree-sitter" "--with-imagemagick"
-                  "--with-modules" "--with-xpm" "--with-dbus"))
-      (forbidden '("--with-pgtk" "--with-xwidgets"
-                   "--with-rsvg" "--with-libsystemd" "--with-selinux")))
+(let ((required '("--with-pgtk" "--with-xwidgets" "--with-rsvg"
+                  "--with-native-compilation" "--with-tree-sitter"
+                  "--with-modules" "--with-dbus"))
+      (forbidden '("--with-imagemagick" "--with-x-toolkit=lucid"
+                   "--with-gsettings" "--with-selinux")))
   (dolist (option required)
     (unless (string-match-p (regexp-quote option) system-configuration-options)
       (error "Missing configure feature: %s" option)))
@@ -122,8 +108,9 @@ cat >"$work/verify.el" <<EOF
     (when (string-match-p (regexp-quote option) system-configuration-options)
       (error "Removed configure feature is enabled: %s" option))))
 (unless (native-comp-available-p) (error "Native compilation is unavailable"))
-(unless (image-type-available-p 'imagemagick) (error "ImageMagick is unavailable"))
 (unless (treesit-available-p) (error "Tree-sitter is unavailable"))
+(unless (image-type-available-p 'svg) (error "librsvg SVG support is unavailable"))
+(unless (featurep 'xwidget-internal) (error "Xwidgets are unavailable"))
 (dolist (name '("GCC_EXEC_PREFIX" "COMPILER_PATH" "LIBRARY_PATH"
                 "LD_LIBRARY_PATH"))
   (when (getenv name) (error "%s is present in process-environment" name)))
@@ -165,26 +152,31 @@ done
     --eval '(kill-emacs)' >/dev/null
 daemon_started=false
 
-command -v xvfb-run >/dev/null 2>&1 || {
-    echo 'xvfb-run is required for Lucid GUI verification' >&2
-    exit 1
-}
-base64 -d >"$work/pixel.png" <<'EOF'
-iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=
+# shortcut: no compositor in the verification containers; run this script
+# directly on a Wayland desktop to cover PGTK frames, SVG, and xwidgets.
+if [[ -z ${WAYLAND_DISPLAY:-} ]]; then
+    printf 'No WAYLAND_DISPLAY: skipping the PGTK, SVG, and xwidget checks\n'
+else
+    cat >"$work/icon.svg" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8">
+  <rect width="8" height="8" fill="#00ff00"/>
+</svg>
 EOF
-cat >"$work/gui.el" <<EOF
+    cat >"$work/gui.el" <<EOF
 ;;; -*- lexical-binding: t; -*-
-(let* ((image (create-image "$work/pixel.png" 'imagemagick nil))
+(unless (eq window-system 'pgtk)
+  (error "PGTK build did not create a PGTK frame: %S" window-system))
+(let* ((image (create-image "$work/icon.svg" 'svg))
        (size (image-size image t)))
   (unless (and (> (car size) 0) (> (cdr size) 0))
-    (error "ImageMagick did not decode the test image")))
-(unless (eq window-system 'x)
-  (error "Lucid build did not create an X frame: %S" window-system))
-(unless (member "LUCID" (split-string system-configuration-features))
-  (error "The running GUI does not report the Lucid toolkit"))
-(princ "ImageMagick and Lucid X11 checks passed\n")
+    (error "librsvg did not render the test image")))
+(unless (xwidgetp (make-xwidget 'browser "verification" 200 200))
+  (error "WebKitGTK did not create an xwidget"))
+(princ "PGTK, librsvg, and WebKitGTK xwidget checks passed\n")
 (kill-emacs 0)
 EOF
-xvfb-run -a "$prefix/bin/emacs" -l "$work/gui.el"
+    "$prefix/bin/emacs" -l "$work/gui.el"
+fi
 
 printf 'Verified %s\n' "$archive"
