@@ -41,8 +41,9 @@ export PATH="$prefix/bin:$work/host-bin:/usr/local/bin:/usr/bin:/bin"
 is_bundled_library() {
     local name=${1##*/}
     case "$name" in
-        libtree-sitter.so.*|libtiff.so.*|libgccjit.so.*|libgmp.so.*|\
-        libmpfr.so.*|libmpc.so.*|libisl.so.*) return 0 ;;
+        libtree-sitter.so.*|libtiff.so.*|libdeflate.so.*|libjbig.so.*|\
+        libLerc.so.*|libgccjit.so.*|libgmp.so.*|libmpfr.so.*|libmpc.so.*|\
+        libisl.so.*) return 0 ;;
         *) return 1 ;;
     esac
 }
