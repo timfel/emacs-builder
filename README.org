@@ -215,9 +215,9 @@ the target distribution, and only library families whose SONAMEs drift between
 distributions come from the builder: tree-sitter renamed its SONAME in 0.23, so
 Debian and Ubuntu ship ~libtree-sitter.so.0~ while Fedora ships
 ~libtree-sitter.so.0.26~; libtiff went from ~libtiff.so.5~ to ~libtiff.so.6~ on
-Fedora; and ~libgccjit.so.0~ is not installed by default on any of them.  The
-dependencies of those three (liblzma, libzstd, libgmp, libmpfr, libstdc++, and
-friends) have stable SONAMEs and come from the host.
+Fedora; and ~libgccjit.so.0~ is not installed by default on any of them,
+together with the GMP, MPFR, and MPC libraries it links against.  The remaining
+dependencies (liblzma, libzstd, libstdc++, and friends) come from the host.
 
 #+begin_src bash :tangle build-bundle.sh :tangle-mode (identity #o755)
 printf 'Deploying runtime dependencies...\n'
@@ -228,7 +228,8 @@ mkdir -p "$private_lib"
 is_bundled_library() {
     local name=${1##*/}
     case "$name" in
-        libtree-sitter.so.*|libtiff.so.*|libgccjit.so.*) return 0 ;;
+        libtree-sitter.so.*|libtiff.so.*|libgccjit.so.*|libgmp.so.*|\
+        libmpfr.so.*|libmpc.so.*) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -259,7 +260,8 @@ is_host_library() {
 
 copy_private_library() {
     local path=$1 name=${1##*/} real real_name soname link destination
-    is_bundled_library "$name" || return
+    # Libraries from the host are the normal case, so this must not fail.
+    is_bundled_library "$name" || return 0
     real=$(readlink -f "$path")
     [[ -f $real ]] || { printf 'Cannot copy dependency %s\n' "$path" >&2; exit 1; }
     real_name=${real##*/}

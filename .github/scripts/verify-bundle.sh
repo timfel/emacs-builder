@@ -41,7 +41,8 @@ export PATH="$prefix/bin:$work/host-bin:/usr/local/bin:/usr/bin:/bin"
 is_bundled_library() {
     local name=${1##*/}
     case "$name" in
-        libtree-sitter.so.*|libtiff.so.*|libgccjit.so.*) return 0 ;;
+        libtree-sitter.so.*|libtiff.so.*|libgccjit.so.*|libgmp.so.*|\
+        libmpfr.so.*|libmpc.so.*) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -109,7 +110,6 @@ cat >"$work/verify.el" <<EOF
       (error "Removed configure feature is enabled: %s" option))))
 (unless (native-comp-available-p) (error "Native compilation is unavailable"))
 (unless (treesit-available-p) (error "Tree-sitter is unavailable"))
-(unless (image-type-available-p 'svg) (error "librsvg SVG support is unavailable"))
 (unless (featurep 'xwidget-internal) (error "Xwidgets are unavailable"))
 (dolist (name '("GCC_EXEC_PREFIX" "COMPILER_PATH" "LIBRARY_PATH"
                 "LD_LIBRARY_PATH"))
@@ -136,37 +136,40 @@ cat >"$work/verify.el" <<EOF
 EOF
 "$prefix/bin/emacs" --batch -l "$work/verify.el"
 
-"$prefix/bin/emacs" --daemon=portable-verification
-daemon_started=true
-result=
-for _ in $(seq 1 30); do
-    if result=$("$prefix/bin/emacsclient" --socket-name portable-verification \
-            --eval '(+ 20 22)' 2>/dev/null); then
-        [[ $result == 42 ]] || { printf 'Unexpected emacsclient result: %s\n' "$result" >&2; exit 1; }
-        break
-    fi
-    sleep 1
-done
-[[ $result == 42 ]] || { echo 'emacsclient could not contact the daemon' >&2; exit 1; }
-"$prefix/bin/emacsclient" --socket-name portable-verification \
-    --eval '(kill-emacs)' >/dev/null
-daemon_started=false
-
-# shortcut: no compositor in the verification containers; run this script
-# directly on a Wayland desktop to cover PGTK frames, SVG, and xwidgets.
+# A PGTK build opens the display at startup, so the daemon and every GUI check
+# need a Wayland session; the containers have none.
+# shortcut: run this script on a Wayland desktop to cover daemon, PGTK frames,
+# librsvg, and WebKitGTK xwidgets.
 if [[ -z ${WAYLAND_DISPLAY:-} ]]; then
-    printf 'No WAYLAND_DISPLAY: skipping the PGTK, SVG, and xwidget checks\n'
+    printf 'No WAYLAND_DISPLAY: skipping the daemon, PGTK, SVG, and xwidget checks\n'
 else
-    cat >"$work/icon.svg" <<'EOF'
+    "$prefix/bin/emacs" --daemon=portable-verification
+    daemon_started=true
+    result=
+    for _ in $(seq 1 30); do
+        if result=$("$prefix/bin/emacsclient" --socket-name portable-verification \
+                --eval '(+ 20 22)' 2>/dev/null); then
+            [[ $result == 42 ]] || { printf 'Unexpected emacsclient result: %s\n' "$result" >&2; exit 1; }
+            break
+        fi
+        sleep 1
+    done
+    [[ $result == 42 ]] || { echo 'emacsclient could not contact the daemon' >&2; exit 1; }
+    "$prefix/bin/emacsclient" --socket-name portable-verification \
+        --eval '(kill-emacs)' >/dev/null
+    daemon_started=false
+
+    cat >"$work/icon.svg" <<'SVG'
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8">
   <rect width="8" height="8" fill="#00ff00"/>
 </svg>
-EOF
+SVG
     cat >"$work/gui.el" <<EOF
 ;;; -*- lexical-binding: t; -*-
 (unless (eq window-system 'pgtk)
   (error "PGTK build did not create a PGTK frame: %S" window-system))
+(unless (image-type-available-p 'svg) (error "librsvg SVG support is unavailable"))
 (let* ((image (create-image "$work/icon.svg" 'svg))
        (size (image-size image t)))
   (unless (and (> (car size) 0) (> (cdr size) 0))
