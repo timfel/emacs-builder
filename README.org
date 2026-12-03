@@ -65,9 +65,9 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       autoconf automake binutils build-essential ca-certificates file g++-12 \
       gcc-12 git libacl1-dev libasound2-dev libcairo2-dev libdbus-1-dev \
-      libgccjit-12-dev libgif-dev libglib2.0-dev libgnutls28-dev libgpm-dev \
-      libgtk-3-dev libharfbuzz-dev libjpeg-dev libncurses-dev \
-      libotf-dev libpng-dev librsvg2-dev libsqlite3-dev libtiff-dev \
+      libgccjit-12-dev libgif-dev libglib2.0-dev libgnutls28-dev \
+      libgtk-3-dev libharfbuzz-dev libjpeg-dev libncurses-dev libotf-dev \
+      libpng-dev librsvg2-dev libsqlite3-dev libtiff-dev \
       libtree-sitter-dev libwayland-dev libwebp-dev libwebkit2gtk-4.1-dev \
       libxkbcommon-dev libxml2-dev make patchelf pkg-config pax-utils \
       python3 shared-mime-info texinfo zstd \
@@ -169,6 +169,7 @@ CC="$BUILD_GCC" CXX="$BUILD_GXX" ./configure \
   --with-modules \
   --with-sound=alsa \
   --with-dbus \
+  --without-gpm \
   --without-gsettings \
   --without-gconf \
   --without-imagemagick \
@@ -566,9 +567,10 @@ export PATH="$prefix/bin:$PATH"
 emacs
 #+end_src
 
-The host needs glibc 2.36 or newer and a Wayland session, plus the libraries
+The host needs glibc 2.36 or newer and a Wayland session, plus every library
 Emacs links to: GTK 3 with its Wayland backend, Cairo, Pango, gdk-pixbuf,
-librsvg, WebKitGTK 4.1, D-Bus, and the usual image libraries.  A desktop
-installation already has them; otherwise they are ~libgtk-3-0t64~,
-~librsvg2-2~, and ~libwebkit2gtk-4.1-0~ on Debian and Ubuntu, or ~gtk3~,
-~librsvg2~, and ~webkit2gtk4.1~ on Fedora.
+librsvg, libxml2, WebKitGTK 4.1, D-Bus, GLib, GnuTLS, SQLite, libotf, ALSA,
+ncurses, and the usual image libraries.  A desktop installation has them all.
+The verification containers install exactly those, under their development
+package names, and a host without one of them fails with the missing SONAME.
+Console mouse support (gpm) is configured off so it is not one of them.
